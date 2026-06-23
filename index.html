@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⚓ 족구 팀 배정 — 명량 vs 한산</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Noto Sans KR', sans-serif;
+    background: #f5f5f3;
+    min-height: 100vh;
+    padding: 1.5rem 1rem 3rem;
+  }
+  .wrap { max-width: 420px; margin: 0 auto; }
+
+  .header { text-align: center; margin-bottom: 1.5rem; }
+  .header h1 { font-size: 22px; font-weight: 600; color: #1a1a1a; }
+  .header p { font-size: 14px; color: #777; margin-top: 6px; }
+
+  .status-bar {
+    background: #fff;
+    border: 0.5px solid #ddd;
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-size: 14px;
+    color: #555;
+    text-align: center;
+    margin-bottom: 1rem;
+  }
+  .status-bar.done { background: #eaf3de; border-color: #639922; color: #27500A; font-weight: 600; }
+
+  .fruit-group { margin-bottom: 10px; }
+  .fruit-label { font-size: 12px; color: #999; margin-bottom: 5px; letter-spacing: 0.05em; }
+  .pair-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .player-btn {
+    padding: 16px 10px;
+    border-radius: 10px;
+    border: 1px solid #ddd;
+    background: #fff;
+    cursor: pointer;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 500;
+    color: #1a1a1a;
+    transition: background 0.12s, border-color 0.12s;
+    position: relative;
+  }
+  .player-btn:active { transform: scale(0.97); }
+  .player-btn.idle:hover { background: #f0f0ee; }
+  .player-btn.waiting { opacity: 0.35; cursor: default; }
+
+  .player-btn.myung {
+    background: #dceefb;
+    border-color: #378ADD;
+    color: #0C447C;
+    cursor: default;
+  }
+  .player-btn.hansan {
+    background: #ddf0c8;
+    border-color: #639922;
+    color: #27500A;
+    cursor: default;
+  }
+  .team-tag {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 4px;
+    letter-spacing: 0.04em;
+  }
+
+  .result-section {
+    margin-top: 1.5rem;
+    background: #fff;
+    border: 0.5px solid #ddd;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .result-title {
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: #555;
+    padding: 12px;
+    border-bottom: 0.5px solid #eee;
+  }
+  .teams { display: grid; grid-template-columns: 1fr 1fr; }
+  .team-col { padding: 14px; }
+  .team-col:first-child { border-right: 0.5px solid #eee; }
+  .team-col h3 { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+  .team-col.myung h3 { color: #185FA5; }
+  .team-col.hansan h3 { color: #3B6D11; }
+  .team-member {
+    font-size: 14px;
+    color: #1a1a1a;
+    padding: 6px 0;
+    border-bottom: 0.5px solid #f0f0f0;
+  }
+  .team-member:last-child { border-bottom: none; }
+
+  .reset-btn {
+    display: block;
+    width: calc(100% - 2rem);
+    margin: 0 1rem 1rem;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #ddd;
+    background: #f5f5f3;
+    color: #666;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .reset-btn:hover { background: #eee; }
+
+  .db-note {
+    font-size: 11px;
+    color: #aaa;
+    text-align: center;
+    margin-top: 1.2rem;
+  }
+  .db-note.ok { color: #639922; }
+  .db-note.err { color: #e24b4a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>⚓ 족구 팀 배정</h1>
+    <p>명량 vs 한산 — 자기 이름을 눌러주세요</p>
+  </div>
+
+  <div class="status-bar" id="status-bar">대기 중... (0 / 8명)</div>
+
+  <div id="pairs-area"></div>
+
+  <div class="result-section" id="result-section" style="display:none">
+    <div class="result-title">⚔️ 최종 팀 배정 결과</div>
+    <div class="teams">
+      <div class="team-col myung">
+        <h3>🔵 명량함대</h3>
+        <div id="myung-list"></div>
+      </div>
+      <div class="team-col hansan">
+        <h3>🟢 한산함대</h3>
+        <div id="hansan-list"></div>
+      </div>
+    </div>
+    <button class="reset-btn" onclick="resetGame()">↺ 다시 배정하기</button>
+  </div>
+
+  <div class="db-note" id="db-note">Firebase 연결 중...</div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getDatabase, ref, onValue, update, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+const PAIRS = [
+  { label: '🍓 딸기', p1: '이현규', p2: '박경훈' },
+  { label: '🍎 사과', p1: '박상권', p2: '양재민' },
+  { label: '🍉 수박', p1: '이정효', p2: '이문수' },
+  { label: '🍈 참외', p1: '이준혁', p2: '이윤섭' },
+];
+
+const firebaseConfig = {
+  apiKey: "AIzaSyPlaceholder",
+  databaseURL: "https://jokgu-team-default-rtdb.firebaseio.com",
+  projectId: "jokgu-team",
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const TODAY = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const gameRef = ref(db, 'games/' + TODAY);
+
+const noteEl = document.getElementById('db-note');
+
+function renderPairs() {
+  const area = document.getElementById('pairs-area');
+  area.innerHTML = '';
+  PAIRS.forEach((pair, pi) => {
+    const g = document.createElement('div');
+    g.className = 'fruit-group';
+    g.innerHTML = `
+      <div class="fruit-label">${pair.label}</div>
+      <div class="pair-row">
+        <button class="player-btn idle" id="btn_${pi}_0" onclick="clickPlayer(${pi},0)">${pair.p1}</button>
+        <button class="player-btn idle" id="btn_${pi}_1" onclick="clickPlayer(${pi},1)">${pair.p2}</button>
+      </div>`;
+    area.appendChild(g);
+  });
+}
+
+window.clickPlayer = function(pi, idx) {
+  const btn = document.getElementById(`btn_${pi}_${idx}`);
+  if (!btn.classList.contains('idle')) return;
+  const updates = {};
+  updates[`${pi}_${idx}`] = true;
+  update(gameRef, updates);
+};
+
+window.resetGame = function() {
+  remove(gameRef);
+  document.getElementById('result-section').style.display = 'none';
+  renderPairs();
+};
+
+onValue(gameRef, (snapshot) => {
+  const picks = snapshot.val() || {};
+  applyPicks(picks);
+}, (err) => {
+  noteEl.textContent = '⚠ Firebase 연결 실패: ' + err.message;
+  noteEl.className = 'db-note err';
+});
+
+function applyPicks(picks) {
+  noteEl.textContent = '✓ 실시간 연동 중 — 누르면 즉시 반영됩니다';
+  noteEl.className = 'db-note ok';
+
+  let doneCount = 0;
+  const myungTeam = [], hansanTeam = [];
+
+  PAIRS.forEach((pair, pi) => {
+    const p0 = picks[`${pi}_0`];
+    const p1 = picks[`${pi}_1`];
+    const btn0 = document.getElementById(`btn_${pi}_0`);
+    const btn1 = document.getElementById(`btn_${pi}_1`);
+    if (!btn0 || !btn1) return;
+
+    // 둘 다 안 누름
+    if (!p0 && !p1) {
+      btn0.className = 'player-btn idle';
+      btn0.innerHTML = pair.p1;
+      btn1.className = 'player-btn idle';
+      btn1.innerHTML = pair.p2;
+      return;
+    }
+
+    // 먼저 누른 사람 → 명량, 나머지 → 한산
+    let myungName, hansanName, myungIdx, hansanIdx;
+    if (p0) {
+      myungName = pair.p1; myungIdx = 0;
+      hansanName = pair.p2; hansanIdx = 1;
+    } else {
+      myungName = pair.p2; myungIdx = 1;
+      hansanName = pair.p1; hansanIdx = 0;
+    }
+
+    const mb = document.getElementById(`btn_${pi}_${myungIdx}`);
+    const hb = document.getElementById(`btn_${pi}_${hansanIdx}`);
+
+    mb.className = 'player-btn myung';
+    mb.innerHTML = myungName + '<span class="team-tag">⚔ 명량</span>';
+    hb.className = 'player-btn hansan';
+    hb.innerHTML = hansanName + '<span class="team-tag">🌊 한산</span>';
+
+    myungTeam.push(myungName);
+    hansanTeam.push(hansanName);
+    doneCount++;
+  });
+
+  const statusBar = document.getElementById('status-bar');
+  if (doneCount === 4) {
+    statusBar.textContent = '✅ 팀 배정 완료!';
+    statusBar.className = 'status-bar done';
+    document.getElementById('myung-list').innerHTML = myungTeam.map(n => `<div class="team-member">${n}</div>`).join('');
+    document.getElementById('hansan-list').innerHTML = hansanTeam.map(n => `<div class="team-member">${n}</div>`).join('');
+    document.getElementById('result-section').style.display = 'block';
+  } else {
+    statusBar.textContent = `대기 중... (${doneCount * 2} / 8명)`;
+    statusBar.className = 'status-bar';
+    document.getElementById('result-section').style.display = 'none';
+  }
+}
+
+renderPairs();
+</script>
+</body>
+</html>
